@@ -1,78 +1,86 @@
-name: Build Catalyst-26 A13 Exploit
+name: Build NyxQuantum iOS
 
-on: 
+on:
   push:
+    branches:
+      - main
+      - "fix/**"
+  pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
     runs-on: macos-latest
-
     steps:
-      - name: Checkout Repository
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Xcode
-        run: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
-
-      - name: Create App Structure
+      - name: Select Xcode
         run: |
-          mkdir -p Payload/A13Exploit.app
-          
-          # 1. Compilação do App Shell (Focado em A13/arm64e)
-          # Adicionamos flags de otimização e min-version para evitar bloqueios do Kernel
-          clang -arch arm64e -fobjc-arc -m64 \
-          -isysroot $(xcrun --sdk iphoneos --show-sdk-path) \
-          -miphoneos-version-min=15.0 \
-          -framework UIKit -framework WebKit -framework Foundation -framework IOKit -framework CoreGraphics \
-          ViewController.m \
-          -o Payload/A13Exploit.app/A13Exploit
-          
-          # 2. Copiar Recursos (HTML e o binário SSHD)
-          # Certifique-se de que 'exploit.html' está na raiz do seu repo
-          cp exploit.html Payload/A13Exploit.app/exploit.html
-          # 3. Gerar Info.plist necessária para o iOS reconhecer o App
-          cat <<EOF > Payload/A13Exploit.app/Info.plist
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://apple.com">
-          <plist version="1.0">
-          <dict>
-              <key>CFBundleExecutable</key> <string>A13Exploit</string>
-              <key>CFBundleIdentifier</key> <string>com.kernel.catalyst26</string>
-              <key>CFBundleName</key> <string>Catalyst-26</string>
-              <key>CFBundlePackageType</key> <string>APPL</string>
-              <key>CFBundleShortVersionString</key> <string>1.0</string>
-              <key>LSRequiresIPhoneOS</key> <true/>
-              <key>MinimumOSVersion</key> <string>15.0</string>
-              <key>CFBundleSupportedPlatforms</key> <array><string>iPhoneOS</string></array>
-          </dict>
-          </plist>
-          EOF
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
 
-      - name: Assinar com ldid (Bypass Sandbox & Root Privs)
+      - name: Compile iOS application
+        shell: bash
         run: |
-          brew install ldid
-          # [!] CRÍTICO: Assinar os binários com as entitlements que você postou
-          # O arquivo deve se chamar exatamente 'ents.plist' no seu repositório
-          if [ -f "ents.plist" ]; then
-            ldid -Sents.plist -M Payload/A13Exploit.app/A13Exploit
-            echo "[+] Assinatura ldid aplicada com sucesso."
-          else
-            echo "[!] ERRO: Arquivo ents.plist não encontrado. Usando assinatura simples."
-            ldid -S Payload/A13Exploit.app/A13Exploit
-          fi
-          
-          # Garantir bits de execução
-          chmod 755 Payload/A13Exploit.app/A13Exploit
+          set -euo pipefail
+          SDK_PATH="$(xcrun --sdk iphoneos --show-sdk-path)"
+          mkdir -p Payload/NyxQuantum.app
 
-      - name: Pack IPA
+          xcrun --sdk iphoneos clang \
+            -arch arm64 \
+            -isysroot "$SDK_PATH" \
+            -miphoneos-version-min=15.0 \
+            -fobjc-arc \
+            -fmodules \
+            -O2 \
+            -Wall \
+            -Wextra \
+            -framework UIKit \
+            -framework Foundation \
+            -framework Vision \
+            -framework Metal \
+            -framework QuartzCore \
+            ViewController.m \
+            -o Payload/NyxQuantum.app/NyxQuantum
+
+          chmod 755 Payload/NyxQuantum.app/NyxQuantum
+
+      - name: Generate Info.plist
         run: |
-          # O iOS exige que a pasta Payload seja zipada como .ipa
-          zip -r A13Exploit.ipa Payload
-          echo "[+] IPA Catalyst-26 Gerado."
+          python3 - <<'PY'
+          import plistlib
+          data = {
+              "CFBundleExecutable": "NyxQuantum",
+              "CFBundleIdentifier": "com.guigui357.nyxquantum",
+              "CFBundleName": "NyxQuantum",
+              "CFBundleDisplayName": "NyxQuantum",
+              "CFBundlePackageType": "APPL",
+              "CFBundleShortVersionString": "4.0",
+              "CFBundleVersion": "4",
+              "LSRequiresIPhoneOS": True,
+              "MinimumOSVersion": "15.0",
+              "UIDeviceFamily": [1],
+              "UIRequiredDeviceCapabilities": ["arm64"],
+          }
+          with open("Payload/NyxQuantum.app/Info.plist", "wb") as f:
+              plistlib.dump(data, f)
+          PY
+          plutil -lint Payload/NyxQuantum.app/Info.plist
 
-      - name: Upload IPA Artifact
+      - name: Package IPA for re-signing
+        run: |
+          set -euo pipefail
+          /usr/bin/zip -qry NyxQuantum.ipa Payload
+          unzip -l NyxQuantum.ipa
+
+      - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Catalyst-26-A13-IPA
-          path: A13Exploit.ipa
+          name: NyxQuantum-unsigned-IPA
+          path: NyxQuantum.ipa
+          if-no-files-found: error
+          retention-days: 14
