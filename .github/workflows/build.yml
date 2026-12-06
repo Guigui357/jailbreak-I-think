@@ -44,11 +44,6 @@ jobs:
             -framework Vision \
             -framework Metal \
             -framework QuartzCore \
-            -framework ARKit \
-            -framework AVFoundation \
-            -framework CoreBluetooth \
-            -framework Network \
-            -framework IOKit \
             ViewController.m \
             -o Payload/NyxQuantum.app/NyxQuantum
 
@@ -69,6 +64,10 @@ jobs:
               "LSRequiresIPhoneOS": True,
               "MinimumOSVersion": "15.0",
               "UIDeviceFamily": [1],
+              "CFBundleSupportedPlatforms": ["iPhoneOS"],
+              "DTPlatformName": "iphoneos",
+              "DTSDKName": "iphoneos",
+              "UILaunchScreen": {},
               "UIRequiredDeviceCapabilities": ["arm64"],
           }
           with open("Payload/NyxQuantum.app/Info.plist", "wb") as f:
