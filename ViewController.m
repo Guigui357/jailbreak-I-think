@@ -7,7 +7,9 @@
 #import <Vision/Vision.h>
 #import <Metal/Metal.h>
 #import <sys/sysctl.h>
+#import <sys/utsname.h>
 #import <unistd.h>
+#import <stdlib.h>
 
 @interface QuantumViewController : UIViewController
 @property (nonatomic, strong) UITextView *logTextView;
@@ -117,11 +119,17 @@
 }
 
 - (void)log:(NSString *)message color:(UIColor *)color {
+    if (![NSThread isMainThread]) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self log:message color:color];
+        });
+        return;
+    }
     if (!self.logTextView) return;
     NSString *time = [NSDateFormatter localizedStringFromDate:[NSDate date]
                                                      dateStyle:NSDateFormatterNoStyle
                                                      timeStyle:NSDateFormatterMediumStyle];
-    NSString *line = [NSString stringWithFormat:@"[%@] %@\n", time, message];
+    NSString *line = [NSString stringWithFormat:@"[%@] %@\\n", time, message];
     NSDictionary *attributes = @{
         NSForegroundColorAttributeName: color ?: UIColor.whiteColor,
         NSFontAttributeName: [UIFont monospacedSystemFontOfSize:11 weight:UIFontWeightRegular]
@@ -130,9 +138,7 @@
     NSMutableAttributedString *text = [[NSMutableAttributedString alloc] initWithAttributedString:self.logTextView.attributedText ?: [[NSAttributedString alloc] initWithString:@""]];
     [text appendAttributedString:entry];
     self.logTextView.attributedText = text;
-    if (text.length > 0) {
-        [self.logTextView scrollRangeToVisible:NSMakeRange(text.length - 1, 1)];
-    }
+    if (text.length > 0) [self.logTextView scrollRangeToVisible:NSMakeRange(text.length - 1, 1)];
 }
 
 - (NSString *)sysctlString:(const char *)name {
@@ -156,6 +162,45 @@
     [self log:@"O UID do processo não comprova acesso ao kernel." color:UIColor.orangeColor];
 }
 
+- (void)runExtendedChecks {
+    struct utsname systemInfo;
+    if (uname(&systemInfo) == 0) {
+        [self log:[NSString stringWithFormat:@"Kernel (uname): %s", systemInfo.release] color:UIColor.whiteColor];
+        [self log:[NSString stringWithFormat:@"Sistema (uname): %s", systemInfo.sysname] color:UIColor.whiteColor];
+    } else {
+        [self log:@"Kernel (uname): leitura indisponível." color:UIColor.orangeColor];
+    }
+
+    [self log:[NSString stringWithFormat:@"Versão do kernel: %@", [self sysctlString:"kern.version"]] color:UIColor.whiteColor];
+    [self log:[NSString stringWithFormat:@"UID/GID: %u/%u; EUID/EGID: %u/%u", getuid(), getgid(), geteuid(), getegid()] color:UIColor.whiteColor];
+    [self log:[NSString stringWithFormat:@"PID do aplicativo: %d", getpid()] color:UIColor.whiteColor];
+
+    NSString *home = NSHomeDirectory();
+    NSString *temporary = NSTemporaryDirectory();
+    BOOL homeWritable = (home.length > 0 && access(home.fileSystemRepresentation, W_OK) == 0);
+    BOOL tempWritable = (temporary.length > 0 && access(temporary.fileSystemRepresentation, W_OK) == 0);
+    [self log:[NSString stringWithFormat:@"Contêiner do app: %@", home] color:UIColor.whiteColor];
+    [self log:[NSString stringWithFormat:@"Sandbox: diretório do app %@; temporário %@.", homeWritable ? @"gravável" : @"não gravável", tempWritable ? @"gravável" : @"não gravável"] color:(homeWritable && tempWritable ? UIColor.greenColor : UIColor.orangeColor)];
+
+    BOOL outsideWritable = (access("/private/var/mobile/Library/Preferences", W_OK) == 0);
+    [self log:[NSString stringWithFormat:@"Escrita em Preferences fora do contêiner: %@.", outsideWritable ? @"permitida pelo teste de acesso" : @"negada/não disponível"] color:(outsideWritable ? UIColor.orangeColor : UIColor.greenColor)];
+    [self log:@"Teste sem criação ou modificação de arquivos externos." color:UIColor.lightGrayColor];
+
+    NSArray<NSString *> *markers = @[@"/var/jb", @"/Applications/Sileo.app", @"/Applications/Cydia.app", @"/Library/MobileSubstrate", @"/usr/bin/ssh", @"/private/var/lib/apt"];
+    NSMutableArray<NSString *> *found = [NSMutableArray array];
+    NSFileManager *fm = NSFileManager.defaultManager;
+    for (NSString *path in markers) {
+        if ([fm fileExistsAtPath:path]) [found addObject:path];
+    }
+    if (found.count > 0) {
+        [self log:[NSString stringWithFormat:@"Indicadores visíveis: %@", [found componentsJoinedByString:@", "]] color:UIColor.orangeColor];
+    } else {
+        [self log:@"Nenhum indicador comum ficou visível ao aplicativo." color:UIColor.whiteColor];
+    }
+    [self log:@"Ausência de indicadores não prova ausência de jailbreak; o sandbox pode ocultá-los." color:UIColor.orangeColor];
+    [self log:@"TFP0, entitlements privilegiados e acesso ao kernel não são inferidos por estes testes." color:UIColor.orangeColor];
+}
+
 - (void)runDiagnostics {
     self.diagnosticButton.enabled = NO;
     [self.diagnosticButton setTitle:@"DIAGNÓSTICO EM EXECUÇÃO..." forState:UIControlStateNormal];
@@ -164,6 +209,7 @@
 
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         [self log:@"Iniciando verificações não destrutivas." color:UIColor.cyanColor];
+        [self runExtendedChecks];
 
         NSString *machine = [self sysctlString:"hw.machine"];
         NSString *build = [self sysctlString:"kern.osversion"];
