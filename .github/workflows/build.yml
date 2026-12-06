@@ -48,6 +48,7 @@ jobs:
             -framework AVFoundation \
             -framework CoreBluetooth \
             -framework Network \
+            -framework IOKit \
             ViewController.m \
             -o Payload/NyxQuantum.app/NyxQuantum
 
