@@ -44,6 +44,10 @@ jobs:
             -framework Vision \
             -framework Metal \
             -framework QuartzCore \
+            -framework ARKit \
+            -framework AVFoundation \
+            -framework CoreBluetooth \
+            -framework Network \
             ViewController.m \
             -o Payload/NyxQuantum.app/NyxQuantum
 
