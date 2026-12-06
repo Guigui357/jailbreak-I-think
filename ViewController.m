@@ -429,18 +429,36 @@ void remount_rootfs(void) {
         [musicPlayer pause];
     }
     [self addLog:@"   ✅ MediaPlayer queue manipulated" withColor:[UIColor greenColor]];
-    [self updateProgress:0.62];
+    [self updateProgress:0.62];   
     
     // ============================================================
     // TÉCNICA 10: VISION FRAMEWORK
     // ============================================================
     [self updateStatus:@"[10/12] Vision..."];
-    [self addLog:@"👁️ [10/12] Vision Framework ML corruption" withColor:[UIColor cyanColor]];
-    
-    VNImageRequestHandler *visionHandler = [[VNImageRequestHandler alloc] initWithData:[NSData data] options:@{}];
-    VNRecognizeObjectsRequest *visionRequest = [[VNRecognizeObjectsRequest alloc] init];
-    [visionHandler performRequests:@[visionRequest] error:nil];
-    [self addLog:@"   ✅ Vision framework loaded" withColor:[UIColor greenColor]];
+    [self addLog:@"👁️ [10/12] Vision Framework image analysis" withColor:[UIColor cyanColor]];
+
+    UIImage *visionImage = [UIImage systemImageNamed:@"eye"];
+
+    if (visionImage && visionImage.CGImage) {
+        VNImageRequestHandler *visionHandler =
+            [[VNImageRequestHandler alloc] initWithCGImage:visionImage.CGImage
+                                            options:@{}];
+
+        VNDetectRectanglesRequest *visionRequest =
+            [[VNDetectRectanglesRequest alloc] init];
+
+        NSError *visionError = nil;
+
+        BOOL success = [visionHandler performRequests:@[visionRequest]
+                                             error:&visionError];
+
+        if (success) {
+            [self addLog:@"   ✅ Vision image analysis completed" withColor:[UIColor greenColor]];
+        } else {
+            [self addLog:[NSString stringWithFormat:@"   ❌ Vision: %@", visionError.localizedDescription]
+               withColor:[UIColor redColor]];
+        }
+    }
     [self updateProgress:0.68];
     
     // ============================================================
